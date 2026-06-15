@@ -8,6 +8,7 @@ import mininet.clean
 import subprocess
 import socket
 import sys
+import importlib
 
 # ╔══════════════════════════════════════════════╗
 # ║                HELPER FUNCTIONS              ║
@@ -58,16 +59,36 @@ def createInitialNetwork():
     return net
 
 
-def safeMininetStartupAndExit(net):
+def safeMininetStartupAndExit(net, debug=None):
     """
-    Starts Mininet with the CLI and shuts everything down cleanly when you’re done.
+    Starts Mininet and shuts everything down cleanly when you’re done.
 
     Always put this at the bottom of your topology method.
 
-    Example usage: safeMininetStartupAndExit(net)
+    Example usage:
+        safeMininetStartupAndExit(net)                  # standard Mininet CLI
+        safeMininetStartupAndExit(net, debug='<name>')  # launch an installed debug suite, if present
+
+    The debug hook is pluggable. Passing debug='<name>' looks for an installed
+    module called 'debug_<name>' that exposes a run(net) function, and launches
+    it instead of the CLI. If no such module is found, it falls back to the
+    standard CLI. Optional add-on suites therefore hook in just by being present
+    on the box — this file never names or knows about any of them.
     """
-    CLI(net)
-    net.stop()
-    mininet.clean.cleanup()
-    print("Mininet shutdown complete. If ryu-manager was running, make sure to restart it before re-launching mininet.")
+    handler = None
+    if debug:
+        try:
+            handler = importlib.import_module("debug_{}".format(debug)).run
+        except (ImportError, AttributeError):
+            print("WARNING: debug suite '{}' not found, falling back to the standard CLI.".format(debug))
+
+    try:
+        if handler:
+            handler(net)
+        else:
+            CLI(net)
+    finally:
+        net.stop()
+        mininet.clean.cleanup()
+        print("Mininet shutdown complete. If ryu-manager was running, make sure to restart it before re-launching mininet.")
     sys.exit()
